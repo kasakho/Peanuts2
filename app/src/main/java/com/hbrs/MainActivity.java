@@ -42,7 +42,9 @@ import java.util.concurrent.ExecutionException;
 public class MainActivity extends AppCompatActivity {
 
     ORB orb;
+    //test für git commit
 
+    private int test;
     private ActivityResultLauncher<Intent> enableBluetoothLauncher;
     private final Handler holdHandler = new Handler(Looper.getMainLooper());
 
