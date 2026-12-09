@@ -42,23 +42,25 @@ import java.util.concurrent.ExecutionException;
 public class MainActivity extends AppCompatActivity {
 
     ORB orb;
-    //test für git commit
 
-    private int test;
     private ActivityResultLauncher<Intent> enableBluetoothLauncher;
     private final Handler holdHandler = new Handler(Looper.getMainLooper());
 
     // --- GENAU EINE EINZIGE RUNNABLE-INSTANZ ---
     private int targetSpeedM1 = 0;
     private int targetSpeedM4 = 0;
+    private boolean isMotorLoopRunning = false;
 
     private final Runnable motorRunnable = new Runnable() {
         @Override
         public void run() {
-            orb.setMotor(ORB.M1, ORB.SPEED_MODE, targetSpeedM1, 0);
-            orb.setMotor(ORB.M4, ORB.SPEED_MODE, targetSpeedM4, 0);
-            // Wiederholt sich alle 500 ms, solange aktiv
-            holdHandler.postDelayed(this, 500);
+            if (orb != null) {
+                orb.setMotor(ORB.M1, ORB.SPEED_MODE, targetSpeedM1, 0);
+                orb.setMotor(ORB.M4, ORB.SPEED_MODE, targetSpeedM4, 0);
+            }
+            if (isMotorLoopRunning) {
+                holdHandler.postDelayed(this, 200);
+            }
         }
     };
 
@@ -115,7 +117,7 @@ public class MainActivity extends AppCompatActivity {
 
             double rad = Math.toRadians(angle);
             double x = (strength / 100.0) * Math.cos(rad); // +1 = rechts, -1 = links
-            double y = (strength / 100.0) * Math.sin(rad); // +1 = vorwärts, -1 = rückwärts
+            double y = -1 * (strength / 100.0) * Math.sin(rad); // +1 = vorwärts, -1 = rückwärts
 
             if (y < -0.50) {
                 x = -x;
@@ -138,8 +140,7 @@ public class MainActivity extends AppCompatActivity {
             targetSpeedM1 = (int) Math.round(m1d);
             targetSpeedM4 = (int) Math.round(m4d);
 
-            holdHandler.removeCallbacks(motorRunnable);
-            holdHandler.post(motorRunnable);
+            startMotorLoop();
         });
 
 
@@ -176,13 +177,69 @@ public class MainActivity extends AppCompatActivity {
 
     }
 
+    private void startMotorLoop() {
+        if (!isMotorLoopRunning) {
+            isMotorLoopRunning = true;
+            holdHandler.removeCallbacks(motorRunnable);
+            holdHandler.post(motorRunnable);
+        }
+    }
+
     // Hilfsmethode zum sauberen Stoppen
     private void stopMotors() {
+        isMotorLoopRunning = false;
         holdHandler.removeCallbacks(motorRunnable);
         targetSpeedM1 = 0;
         targetSpeedM4 = 0;
-        orb.setMotor(ORB.M1, ORB.SPEED_MODE, 0, 0);
-        orb.setMotor(ORB.M4, ORB.SPEED_MODE, 0, 0);
+        if (orb != null) {
+            orb.setMotor(ORB.M1, ORB.SPEED_MODE, 0, 0);
+            orb.setMotor(ORB.M4, ORB.SPEED_MODE, 0, 0);
+        }
+    }
+
+    public void updateMotorFromTarget(float ballCenterX, float radius, int imageWidth) {
+        // 1. Lenkung (x-Achse): Abweichung von der Bildmitte (-1.0 = ganz links, +1.0 = ganz rechts)
+        float centerX = imageWidth / 2f;
+        double x = (ballCenterX - centerX) / centerX;
+
+        // 2. Geschwindigkeit (y-Achse) basierend auf dem Radius des grünen Kreises:
+        // Sehr kleiner Kreis (weit weg) -> Schnelle Fahrt (y ≈ 1.0)
+        // Großer Kreis (nah am Ziel)  -> Langsame Fahrt / Stopp (y ≈ 0.0)
+        float minRadius = 15f;   // Minimaler erwarteter Radius (weit weg)
+        float maxRadius = 150f;  // Ziel-Radius (sehr nah am Ziel)
+
+        double y;
+        if (radius >= maxRadius) {
+            y = 0.0; // Ziel erreicht -> Stopp
+        } else if (radius <= minRadius) {
+            y = 1.0; // Weit weg -> Maximale Geschwindigkeit
+        } else {
+            // Proportional langsamer werden, je größer der Kreis wird
+            y = 1.0 - ((radius - minRadius) / (maxRadius - minRadius));
+        }
+
+        // Vorzeichen anpassen (wie beim Joystick: y = -1 * y), damit der Roboter VORWÄRTS fährt
+        y = -1 * y;
+        x = -1 * x;
+
+        final int MAX = 1000;
+
+        // M1 = linkes Rad  (vorwärts = positiv)
+        // M4 = rechtes Rad (vorwärts = negativ)
+        double m1d = (y - x) * MAX;
+        double m4d = (-y - x) * MAX;
+
+        // Proportional skalieren
+        double maxAbs = Math.max(Math.abs(m1d), Math.abs(m4d));
+        if (maxAbs > MAX) {
+            m1d *= MAX / maxAbs;
+            m4d *= MAX / maxAbs;
+        }
+
+        targetSpeedM1 = (int) Math.round(m1d);
+        targetSpeedM4 = (int) Math.round(m4d);
+
+        startMotorLoop();
     }
 
     public void onClickConnect(View view) {
@@ -281,26 +338,24 @@ public class MainActivity extends AppCompatActivity {
                 float ballCenterX = (float) sumX / redPixelCount;
                 float ballCenterY = (float) sumY / redPixelCount;
 
+                // 1. Echte Pixelfläche hochrechnen (da nur jeder 4. Pixel in X und Y geprüft wurde)
+                double estimatedArea = redPixelCount * (step * step);
+
+                // 2. Radius aus der Kreisfläche berechnen (r = sqrt(Fläche / PI))
+                float radius = (float) Math.sqrt(estimatedArea / Math.PI);
+
                 // Grünen Kreis um den erkannten Ballmittelpunkt zeichnen
                 p.setColor(Color.GREEN);
+                canvas.drawCircle(ballCenterX, ballCenterY, radius * 1.1f, p);
 
-                if (redPixelCount > 16) {
-                    float ballCenterXRed = (float) sumX / redPixelCount;
-                    float ballCenterYRed = (float) sumY / redPixelCount;
-
-                    // 1. Echte Pixelfläche hochrechnen (da nur jeder 4. Pixel in X und Y geprüft wurde)
-                    double estimatedArea = redPixelCount * (step * step);
-
-                    // 2. Radius aus der Kreisfläche berechnen (r = sqrt(Fläche / PI))
-                    float radius = (float) Math.sqrt(estimatedArea / Math.PI);
-
-                    // Optional: 10 % Puffer (1.1f), damit der Ring knapp außerhalb des Balls liegt
-                    canvas.drawCircle(ballCenterXRed, ballCenterYRed, radius * 1.1f, p);
-                }
-
-                // HIER später die Motorsteuerung aufrufen (ballCenterX mit width / 2 vergleichen)
+                // Motoren basierend auf der Position und Größe des grünen Kreises steuern
+                updateMotorFromTarget(ballCenterX, radius, width);
+            } else {
+                // Keinen Kreis/Ball erkannt -> Roboter anhalten
+                stopMotors();
             }
 
+            // UI-Updates müssen zwingend auf dem Main-Thread laufen
             runOnUiThread(() -> {
                 ImageView imageView = findViewById(R.id.imageView);
                 imageView.setImageBitmap(mutableBm);

@@ -10,7 +10,7 @@ import android.view.View;
 
 public class JoystickView extends View {
 
-    //test git 1 2 3
+    //test git 1 2 3 4
 
     public interface OnMoveListener {
         void onMove(int angle, int strength);
