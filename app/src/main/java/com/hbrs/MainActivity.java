@@ -103,8 +103,7 @@ public class MainActivity extends AppCompatActivity {
                     MainActivity.this.bindPreview(cameraProvider);
                 }
                 catch (ExecutionException | InterruptedException e) {
-                    // No errors need to be handled for this Future.
-                    // This should never be reached.
+
                 }
             }
         }, ContextCompat.getMainExecutor(this));
@@ -198,13 +197,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public void updateMotorFromTarget(float ballCenterX, float radius, int imageWidth) {
-        // 1. Lenkung (x-Achse): Abweichung von der Bildmitte (-1.0 = ganz links, +1.0 = ganz rechts)
+
         float centerX = imageWidth / 2f;
         double x = (ballCenterX - centerX) / centerX;
 
-        // 2. Geschwindigkeit (y-Achse) basierend auf dem Radius des grünen Kreises:
-        // Sehr kleiner Kreis (weit weg) -> Schnelle Fahrt (y ≈ 1.0)
-        // Großer Kreis (nah am Ziel)  -> Langsame Fahrt / Stopp (y ≈ 0.0)
         float minRadius = 15f;   // Minimaler erwarteter Radius (weit weg)
         float maxRadius = 150f;  // Ziel-Radius (sehr nah am Ziel)
 
@@ -218,7 +214,7 @@ public class MainActivity extends AppCompatActivity {
             y = 1.0 - ((radius - minRadius) / (maxRadius - minRadius));
         }
 
-        // Vorzeichen anpassen (wie beim Joystick: y = -1 * y), damit der Roboter VORWÄRTS fährt
+        // Vorzeichen anpassen wie beim Joystick, damit der Roboter VORWÄRTS fährt
         y = -1 * y;
         x = -1 * x;
 
@@ -284,7 +280,7 @@ public class MainActivity extends AppCompatActivity {
 
     class MyAnalyzer implements ImageAnalysis.Analyzer {
 
-        // Wiederverwendbares Array spart Speicher und Rechenzeit
+        // Array für hsv Werte
         private final float[] hsv = new float[3];
 
         @Override
@@ -293,7 +289,7 @@ public class MainActivity extends AppCompatActivity {
             int width = bm.getWidth();
             int height = bm.getHeight();
 
-            // Alle Pixel auf einmal in ein int-Array laden (viel schneller als getColor/getPixel)
+            // Alle Pixel auf einmal in ein int-Array laden
             int[] pixels = new int[width * height];
             bm.getPixels(pixels, 0, width, 0, 0, width, height);
 
@@ -301,7 +297,7 @@ public class MainActivity extends AppCompatActivity {
             long sumY = 0;
             int redPixelCount = 0;
 
-            // Jeden 4. Pixel prüfen (step = 4) -> 16x schneller bei gleicher Genauigkeit
+            // Jeden 4. Pixel prüfen (step = 4)
             int step = 4;
             for (int y = 0; y < height; y += step) {
                 for (int x = 0; x < width; x += step) {
@@ -313,10 +309,10 @@ public class MainActivity extends AppCompatActivity {
                     float saturation = hsv[1]; // 0.0 bis 1.0
                     float value = hsv[2];      // 0.0 bis 1.0 (Helligkeit / Schatten)
 
-                    // Prüfen, ob der Pixel Rot ist (auch im Schatten)
+                    // Rot Prüfung
                     boolean isRedHue = (hue <= 15f || hue >= 345f);
                     boolean isSaturated = saturation >= 0.5f;
-                    boolean isNotPitchBlack = value >= 0.2f; // Erkennt Rot bis tief in den Schatten
+                    boolean isNotPitchBlack = value >= 0.2f; // Erkennt Rot
 
                     if (isRedHue && isSaturated && isNotPitchBlack) {
                         sumX += x;
@@ -333,15 +329,14 @@ public class MainActivity extends AppCompatActivity {
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(6f);
 
-            // Mindestanzahl an Pixeln (z. B. 20), um vereinzeltes Bildrauschen zu ignorieren
+
             if (redPixelCount > 20) {
                 float ballCenterX = (float) sumX / redPixelCount;
                 float ballCenterY = (float) sumY / redPixelCount;
 
-                // 1. Echte Pixelfläche hochrechnen (da nur jeder 4. Pixel in X und Y geprüft wurde)
                 double estimatedArea = redPixelCount * (step * step);
 
-                // 2. Radius aus der Kreisfläche berechnen (r = sqrt(Fläche / PI))
+                // Radius aus der Kreisfläche berechnen
                 float radius = (float) Math.sqrt(estimatedArea / Math.PI);
 
                 // Grünen Kreis um den erkannten Ballmittelpunkt zeichnen
